@@ -156,27 +156,34 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+# @app.middleware("http")
+# async def add_security_headers(request: Request, call_next):
+#     response = await call_next(request)
+#     response.headers["X-Content-Type-Options"] = "nosniff"
+#     response.headers["X-Frame-Options"] = "DENY"
+#     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+#     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+#     response.headers["Content-Security-Policy"] = (
+#         "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+#     )
+#     if request.url.path.startswith("/api/auth"):
+#         response.headers["Cache-Control"] = "no-store"
+#         response.headers["Pragma"] = "no-cache"
+#     return response
+
+
+allowed_origins = list(CORS_ORIGINS) if isinstance(CORS_ORIGINS, (list, tuple, set)) else [CORS_ORIGINS]
+
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
     allow_headers=["*"],
     expose_headers=["*"],
 )
-@app.middleware("http")
-async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-    )
-    if request.url.path.startswith("/api/auth"):
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Pragma"] = "no-cache"
-    return response
+
 
 app.include_router(auth_router, prefix="/api")
 app.include_router(medicines_router, prefix="/api")
