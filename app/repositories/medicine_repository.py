@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy import and_, asc, case, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.medicine import Medicine
@@ -20,6 +20,87 @@ SORTABLE_COLUMNS = {
 
 
 class MedicineRepository:
+    def summary_data(self, db: Session, *, today: date, soon: date):
+        value = Medicine.unit_price * Medicine.quantity
+        out_of_stock = Medicine.quantity == 0
+        low_stock = and_(
+            Medicine.quantity > 0,
+            Medicine.quantity <= Medicine.low_stock_threshold,
+        )
+        expired = and_(
+            Medicine.expiry_date.is_not(None),
+            Medicine.expiry_date < today,
+        )
+        expiring_soon = and_(
+            Medicine.expiry_date.is_not(None),
+            Medicine.expiry_date >= today,
+            Medicine.expiry_date <= soon,
+        )
+        needs_attention = or_(
+            out_of_stock,
+            low_stock,
+            and_(Medicine.expiry_date.is_not(None), Medicine.expiry_date <= soon),
+        )
+
+        totals = db.execute(
+            select(
+                func.count(Medicine.id).label("total_products"),
+                func.coalesce(func.sum(Medicine.quantity), 0).label("total_units"),
+                func.coalesce(func.sum(value), 0).label("inventory_value"),
+                func.coalesce(
+                    func.sum(case((low_stock, 1), else_=0)), 0
+                ).label("low_stock_count"),
+                func.coalesce(
+                    func.sum(case((out_of_stock, 1), else_=0)), 0
+                ).label("out_of_stock_count"),
+                func.coalesce(
+                    func.sum(case((expiring_soon, 1), else_=0)), 0
+                ).label("expiring_soon_count"),
+                func.coalesce(
+                    func.sum(case((expired, 1), else_=0)), 0
+                ).label("expired_count"),
+            )
+        ).one()
+
+        categories = db.execute(
+            select(
+                Medicine.category.label("category"),
+                func.count(Medicine.id).label("product_count"),
+                func.coalesce(func.sum(Medicine.quantity), 0).label("total_units"),
+                func.coalesce(func.sum(value), 0).label("total_value"),
+            )
+            .group_by(Medicine.category)
+            .order_by(func.sum(value).desc(), Medicine.category.asc())
+        ).all()
+
+        supplier_name = func.coalesce(
+            func.nullif(Medicine.supplier, ""),
+            "Unassigned supplier",
+        )
+        suppliers = db.execute(
+            select(
+                supplier_name.label("name"),
+                func.count(Medicine.id).label("products"),
+                func.coalesce(func.sum(Medicine.quantity), 0).label("units"),
+                func.coalesce(func.sum(value), 0).label("value"),
+                func.coalesce(
+                    func.sum(case((or_(out_of_stock, low_stock), 1), else_=0)), 0
+                ).label("alerts"),
+            )
+            .group_by(supplier_name)
+            .order_by(func.sum(value).desc(), supplier_name.asc())
+        ).all()
+
+        alerts = list(
+            db.scalars(
+                select(Medicine)
+                .where(needs_attention)
+                .order_by(Medicine.name.asc(), Medicine.id.asc())
+                .limit(8)
+            )
+        )
+        return totals, categories, suppliers, alerts
+
     def list(
         self,
         db: Session,
@@ -29,10 +110,47 @@ class MedicineRepository:
         sort_by: str = "name",
         sort_order: str = "asc",
     ) -> list[Medicine]:
+        statement = self._filtered_statement(
+            search=search, category=category, stock_status=stock_status
+        )
         column = SORTABLE_COLUMNS.get(sort_by, Medicine.name)
         order_fn = desc if sort_order == "desc" else asc
-        statement = select(Medicine).order_by(order_fn(column), Medicine.id.asc())
+        statement = statement.order_by(order_fn(column), Medicine.id.asc())
 
+        return list(db.scalars(statement))
+
+    def list_page(
+        self,
+        db: Session,
+        *,
+        limit: int,
+        offset: int,
+        search: str | None = None,
+        category: str | None = None,
+        stock_status: str | None = None,
+        sort_by: str = "name",
+        sort_order: str = "asc",
+    ) -> tuple[list[Medicine], int]:
+        statement = self._filtered_statement(
+            search=search, category=category, stock_status=stock_status
+        )
+        total = db.scalar(
+            select(func.count()).select_from(statement.order_by(None).subquery())
+        ) or 0
+        column = SORTABLE_COLUMNS.get(sort_by, Medicine.name)
+        order_fn = desc if sort_order == "desc" else asc
+        page_statement = statement.order_by(order_fn(column), Medicine.id.asc())
+        page_statement = page_statement.offset(offset).limit(limit)
+        return list(db.scalars(page_statement)), total
+
+    def _filtered_statement(
+        self,
+        *,
+        search: str | None,
+        category: str | None,
+        stock_status: str | None,
+    ):
+        statement = select(Medicine)
         if search:
             escaped_search = (
                 search.strip()
@@ -77,8 +195,14 @@ class MedicineRepository:
                 Medicine.expiry_date.is_not(None),
                 Medicine.expiry_date < today,
             )
+        elif stock_status == "expiring_or_expired":
+            soon = today + timedelta(days=60)
+            statement = statement.where(
+                Medicine.expiry_date.is_not(None),
+                Medicine.expiry_date <= soon,
+            )
 
-        return list(db.scalars(statement))
+        return statement
 
     def get(self, db: Session, medicine_id: int) -> Medicine | None:
         return db.get(Medicine, medicine_id)

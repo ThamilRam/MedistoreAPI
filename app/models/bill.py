@@ -19,6 +19,9 @@ class Bill(Base):
     payment_status: Mapped[str] = mapped_column(String(20), nullable=False)  # PAID | PENDING
     upi_reference: Mapped[str | None] = mapped_column(String(80), nullable=True)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    discount_percentage: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0.00")
+    )
     discount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
     total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -48,6 +51,12 @@ class BillItem(Base):
     sku: Mapped[str] = mapped_column(String(40), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    discount_percentage: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0.00")
+    )
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal("0.00")
+    )
     line_total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
     bill: Mapped["Bill"] = relationship(back_populates="items")

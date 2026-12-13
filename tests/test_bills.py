@@ -17,7 +17,7 @@ from app.db.base import Base
 from app.models.bill import Bill, BillItem  # noqa: F401
 from app.models.medicine import Medicine  # noqa: F401
 from app.models.stock_movement import StockMovement  # noqa: F401
-from app.schemas.bill import BillCreate, BillItemCreate, BillPaymentUpdate
+from app.schemas.bill import BillCreate, BillItemCreate, BillPaymentUpdate, BillRead
 from app.schemas.medicine import MedicineCreate
 
 
@@ -112,6 +112,44 @@ class BillsApiTests(unittest.TestCase):
             )
         self.assertEqual(ctx.exception.status_code, 400)
         self.assertEqual(get_medicine(med.id, db=self.db).quantity, 2)
+
+    def test_bill_applies_item_and_overall_discount_percentages(self):
+        med = create_medicine(
+            MedicineCreate(
+                name="Vitamin D",
+                category="Vitamins",
+                sku="VIT-D-100",
+                quantity=10,
+                unit_price=Decimal("32.50"),
+            ),
+            db=self.db,
+        )
+
+        bill = create_bill(
+            BillCreate(
+                payment_method="QR",
+                discount_percentage=Decimal("10.00"),
+                items=[
+                    BillItemCreate(
+                        medicine_id=med.id,
+                        quantity=2,
+                        discount_percentage=Decimal("10.00"),
+                    )
+                ],
+            ),
+            db=self.db,
+        )
+
+        self.assertEqual(bill.subtotal, Decimal("65.00"))
+        self.assertEqual(bill.discount_percentage, Decimal("10.00"))
+        self.assertEqual(bill.items[0].discount_percentage, Decimal("10.00"))
+        self.assertEqual(bill.items[0].discount_amount, Decimal("6.50"))
+        self.assertEqual(bill.items[0].line_total, Decimal("58.50"))
+        self.assertEqual(bill.discount, Decimal("12.35"))
+        self.assertEqual(bill.total_amount, Decimal("52.65"))
+        bill_response = BillRead.model_validate(bill)
+        self.assertEqual(bill_response.discount_percentage, Decimal("10.00"))
+        self.assertEqual(bill_response.items[0].discount_amount, Decimal("6.50"))
 
 
 if __name__ == "__main__":

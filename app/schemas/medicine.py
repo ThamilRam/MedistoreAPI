@@ -41,6 +41,13 @@ class MedicineRead(MedicineBase):
     updated_at: datetime | None = None
 
 
+class MedicinePage(BaseModel):
+    items: list[MedicineRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class StockAdjustment(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -90,6 +97,14 @@ class CategoryBreakdown(BaseModel):
     total_value: Decimal
 
 
+class SupplierSummary(BaseModel):
+    name: str
+    products: int
+    units: int
+    value: Decimal
+    alerts: int
+
+
 class InventorySummary(BaseModel):
     total_products: int
     total_units: int
@@ -99,3 +114,5 @@ class InventorySummary(BaseModel):
     expiring_soon_count: int
     expired_count: int
     categories: list[CategoryBreakdown]
+    suppliers: list[SupplierSummary]
+    alerts: list[MedicineRead]

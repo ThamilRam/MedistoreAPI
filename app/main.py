@@ -9,7 +9,7 @@ from sqlalchemy import inspect, text
 from app.api.routes.auth import router as auth_router
 from app.api.routes.bills import router as bills_router
 from app.api.routes.medicines import router as medicines_router
-from app.core.config import CORS_ORIGINS
+from app.core import config
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
@@ -46,9 +46,35 @@ def _ensure_medicine_columns() -> None:
                 conn.execute(text(stmt))
 
 
+def _ensure_bill_discount_columns() -> None:
+    inspector = inspect(engine)
+    statements = []
+    if inspector.has_table("bills"):
+        columns = {col["name"] for col in inspector.get_columns("bills")}
+        if "discount_percentage" not in columns:
+            statements.append(
+                "ALTER TABLE bills ADD COLUMN discount_percentage NUMERIC(5, 2) NOT NULL DEFAULT 0.00"
+            )
+    if inspector.has_table("bill_items"):
+        columns = {col["name"] for col in inspector.get_columns("bill_items")}
+        if "discount_percentage" not in columns:
+            statements.append(
+                "ALTER TABLE bill_items ADD COLUMN discount_percentage NUMERIC(5, 2) NOT NULL DEFAULT 0.00"
+            )
+        if "discount_amount" not in columns:
+            statements.append(
+                "ALTER TABLE bill_items ADD COLUMN discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00"
+            )
+    if statements:
+        with engine.begin() as conn:
+            for stmt in statements:
+                conn.execute(text(stmt))
+
+
 def initialize_database() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_medicine_columns()
+    _ensure_bill_discount_columns()
     with SessionLocal() as db:
         if db.query(Medicine).count() == 0:
             today = date.today()
@@ -173,7 +199,11 @@ app = FastAPI(
 #     return response
 
 
-allowed_origins = list(CORS_ORIGINS) if isinstance(CORS_ORIGINS, (list, tuple, set)) else [CORS_ORIGINS]
+allowed_origins = (
+    list(config.CORS_ORIGINS)
+    if isinstance(config.CORS_ORIGINS, (list, tuple, set))
+    else [config.CORS_ORIGINS]
+)
 
 app.add_middleware(
     CORSMiddleware,

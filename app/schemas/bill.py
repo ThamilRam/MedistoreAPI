@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class BillItemCreate(BaseModel):
     medicine_id: int
     quantity: int = Field(ge=1, le=10000)
+    discount_percentage: Decimal = Field(
+        default=Decimal("0.00"), ge=0, le=100, max_digits=5, decimal_places=2
+    )
 
 
 class BillCreate(BaseModel):
@@ -19,7 +22,12 @@ class BillCreate(BaseModel):
     payment_method: Literal["COD", "QR"]
     payment_status: Literal["PAID", "PENDING"] | None = None
     upi_reference: str | None = Field(default=None, max_length=80)
-    discount: Decimal = Field(default=Decimal("0.00"), ge=0, max_digits=10, decimal_places=2)
+    discount_percentage: Decimal = Field(
+        default=Decimal("0.00"), ge=0, le=100, max_digits=5, decimal_places=2
+    )
+    discount: Decimal | None = Field(
+        default=None, ge=0, max_digits=10, decimal_places=2
+    )
     notes: str | None = Field(default=None, max_length=500)
     items: list[BillItemCreate] = Field(min_length=1, max_length=100)
 
@@ -48,6 +56,8 @@ class BillItemRead(BaseModel):
     sku: str
     quantity: int
     unit_price: Decimal
+    discount_percentage: Decimal
+    discount_amount: Decimal
     line_total: Decimal
 
 
@@ -63,6 +73,7 @@ class BillRead(BaseModel):
     payment_status: str
     upi_reference: str | None
     subtotal: Decimal
+    discount_percentage: Decimal
     discount: Decimal
     total_amount: Decimal
     notes: str | None

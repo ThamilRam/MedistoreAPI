@@ -10,6 +10,7 @@ from app.schemas.medicine import (
     BulkDeleteRequest,
     InventorySummary,
     MedicineCreate,
+    MedicinePage,
     MedicineRead,
     MedicineUpdate,
     StockAdjustment,
@@ -47,6 +48,35 @@ def list_medicines(
         sort_by=sort_by,
         sort_order=sort_order,
     )
+
+
+@router.get("/page", response_model=MedicinePage)
+def list_medicine_page(
+    search: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=80),
+    stock_status: Literal[
+        "in", "low", "out", "expiring", "expired", "expiring_or_expired"
+    ] | None = Query(default=None),
+    sort_by: Literal[
+        "name", "sku", "category", "quantity", "unit_price", "expiry_date", "updated_at"
+    ] = Query(default="name"),
+    sort_order: Literal["asc", "desc"] = Query(default="asc"),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    items, total = service.list_page(
+        db,
+        limit=limit,
+        offset=offset,
+        search=search,
+        category=category,
+        stock_status=stock_status,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
+    return MedicinePage(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get("/summary", response_model=InventorySummary)

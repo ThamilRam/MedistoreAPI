@@ -19,6 +19,7 @@ from app.api.routes.medicines import (
     delete_medicine,
     get_inventory_summary,
     list_medicines,
+    list_medicine_page,
     list_stock_movements,
     update_medicine,
 )
@@ -132,6 +133,9 @@ class MedicinesApiTests(unittest.TestCase):
         self.assertEqual(summary.total_products, 1)
         self.assertEqual(summary.total_units, 6)
         self.assertEqual(summary.inventory_value, Decimal("18.00"))
+        self.assertEqual(summary.categories[0].category, "First aid")
+        self.assertEqual(summary.categories[0].product_count, 1)
+        self.assertEqual(summary.suppliers[0].name, "Unassigned supplier")
 
     def test_filtering_sorting_and_bulk_delete(self):
         today = date.today()
@@ -242,6 +246,49 @@ class MedicinesApiTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as ctx:
             delete_medicine(m1.id, db=self.db)
         self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_paginated_inventory_returns_filtered_page_and_total(self):
+        for name, sku in (
+            ("Vitamin B Complex", "VIT-B"),
+            ("Vitamin C Tablets", "VIT-C"),
+            ("Cough Syrup", "PC-01"),
+        ):
+            create_medicine(
+                MedicineCreate(
+                    name=name,
+                    category="Vitamins" if sku.startswith("VIT") else "Personal care",
+                    sku=sku,
+                    quantity=10,
+                    unit_price=Decimal("5.00"),
+                ),
+                db=self.db,
+            )
+
+        page = list_medicine_page(
+            search="Vitamin",
+            category="Vitamins",
+            sort_by="name",
+            sort_order="desc",
+            limit=1,
+            offset=1,
+            db=self.db,
+        )
+        self.assertEqual(page.total, 2)
+        self.assertEqual(page.limit, 1)
+        self.assertEqual(page.offset, 1)
+        self.assertEqual([item.name for item in page.items], ["Vitamin B Complex"])
+
+        empty_page = list_medicine_page(
+            search="Vitamin",
+            category="Vitamins",
+            sort_by="name",
+            sort_order="desc",
+            limit=1,
+            offset=2,
+            db=self.db,
+        )
+        self.assertEqual(empty_page.items, [])
+        self.assertEqual(empty_page.total, 2)
 
 
 if __name__ == "__main__":

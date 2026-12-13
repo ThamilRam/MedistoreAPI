@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -16,6 +15,7 @@ from app.schemas.medicine import (
     MedicineCreate,
     MedicineUpdate,
     StockAdjustment,
+    SupplierSummary,
 )
 
 
@@ -42,6 +42,29 @@ class MedicineService:
     ) -> list[Medicine]:
         return self.repository.list(
             db,
+            search=search,
+            category=category,
+            stock_status=stock_status,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
+
+    def list_page(
+        self,
+        db: Session,
+        *,
+        limit: int,
+        offset: int,
+        search: str | None = None,
+        category: str | None = None,
+        stock_status: str | None = None,
+        sort_by: str = "name",
+        sort_order: str = "asc",
+    ) -> tuple[list[Medicine], int]:
+        return self.repository.list_page(
+            db,
+            limit=limit,
+            offset=offset,
             search=search,
             category=category,
             stock_status=stock_status,
@@ -109,62 +132,40 @@ class MedicineService:
         return self.repository.list_movements(db, medicine_id=medicine_id, limit=limit)
 
     def get_summary(self, db: Session) -> InventorySummary:
-        medicines = self.repository.list(db)
         today = date.today()
         soon = today + timedelta(days=60)
-
-        total_units = 0
-        inventory_value = Decimal("0.00")
-        low_stock_count = 0
-        out_of_stock_count = 0
-        expiring_soon_count = 0
-        expired_count = 0
-        by_category: dict[str, dict] = defaultdict(
-            lambda: {"product_count": 0, "total_units": 0, "total_value": Decimal("0.00")}
+        totals, category_rows, supplier_rows, alert_medicines = (
+            self.repository.summary_data(db, today=today, soon=soon)
         )
 
-        for item in medicines:
-            item_value = Decimal(item.unit_price) * item.quantity
-            total_units += item.quantity
-            inventory_value += item_value
-
-            if item.quantity == 0:
-                out_of_stock_count += 1
-            elif item.quantity <= item.low_stock_threshold:
-                low_stock_count += 1
-
-            if item.expiry_date is not None:
-                if item.expiry_date < today:
-                    expired_count += 1
-                elif item.expiry_date <= soon:
-                    expiring_soon_count += 1
-
-            bucket = by_category[item.category]
-            bucket["product_count"] += 1
-            bucket["total_units"] += item.quantity
-            bucket["total_value"] += item_value
-
-        categories = [
-            CategoryBreakdown(
-                category=category,
-                product_count=stats["product_count"],
-                total_units=stats["total_units"],
-                total_value=stats["total_value"],
-            )
-            for category, stats in sorted(
-                by_category.items(), key=lambda pair: pair[1]["total_value"], reverse=True
-            )
-        ]
-
         return InventorySummary(
-            total_products=len(medicines),
-            total_units=total_units,
-            inventory_value=inventory_value,
-            low_stock_count=low_stock_count,
-            out_of_stock_count=out_of_stock_count,
-            expiring_soon_count=expiring_soon_count,
-            expired_count=expired_count,
-            categories=categories,
+            total_products=totals.total_products,
+            total_units=totals.total_units,
+            inventory_value=Decimal(totals.inventory_value),
+            low_stock_count=totals.low_stock_count,
+            out_of_stock_count=totals.out_of_stock_count,
+            expiring_soon_count=totals.expiring_soon_count,
+            expired_count=totals.expired_count,
+            categories=[
+                CategoryBreakdown(
+                    category=row.category,
+                    product_count=row.product_count,
+                    total_units=row.total_units,
+                    total_value=Decimal(row.total_value),
+                )
+                for row in category_rows
+            ],
+            suppliers=[
+                SupplierSummary(
+                    name=row.name,
+                    products=row.products,
+                    units=row.units,
+                    value=Decimal(row.value),
+                    alerts=row.alerts,
+                )
+                for row in supplier_rows
+            ],
+            alerts=alert_medicines,
         )
 
     def _ensure_unique_sku(

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
@@ -49,12 +49,19 @@ class BillService:
             medicines_by_id[med_id] = medicine
 
         subtotal = Decimal("0.00")
+        item_discount_total = Decimal("0.00")
         bill_items: list[BillItem] = []
-        for med_id, qty in requested.items():
-            medicine = medicines_by_id[med_id]
+        for item in data.items:
+            medicine = medicines_by_id[item.medicine_id]
+            qty = item.quantity
             unit_price = Decimal(medicine.unit_price)
-            line_total = (unit_price * qty).quantize(Decimal("0.01"))
-            subtotal += line_total
+            line_subtotal = (unit_price * qty).quantize(Decimal("0.01"))
+            item_discount = (
+                line_subtotal * item.discount_percentage / Decimal("100")
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            line_total = line_subtotal - item_discount
+            subtotal += line_subtotal
+            item_discount_total += item_discount
             bill_items.append(
                 BillItem(
                     medicine_id=medicine.id,
@@ -62,12 +69,23 @@ class BillService:
                     sku=medicine.sku,
                     quantity=qty,
                     unit_price=unit_price,
+                    discount_percentage=item.discount_percentage,
+                    discount_amount=item_discount,
                     line_total=line_total,
                 )
             )
 
-        discount = min(Decimal(data.discount), subtotal)
-        total_amount = (subtotal - discount).quantize(Decimal("0.01"))
+        subtotal_after_item_discounts = subtotal - item_discount_total
+        if data.discount is not None:
+            bill_discount = min(data.discount, subtotal_after_item_discounts)
+        else:
+            bill_discount = (
+                subtotal_after_item_discounts
+                * data.discount_percentage
+                / Decimal("100")
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        discount = item_discount_total + bill_discount
+        total_amount = subtotal - discount
 
         now = datetime.now(timezone.utc)
         bill_number = f"INV-{now.strftime('%Y%m%d')}-{uuid4().hex[:5].upper()}"
@@ -102,6 +120,7 @@ class BillService:
             payment_status=payment_status,
             upi_reference=data.upi_reference,
             subtotal=subtotal,
+            discount_percentage=data.discount_percentage,
             discount=discount,
             total_amount=total_amount,
             notes=data.notes,
