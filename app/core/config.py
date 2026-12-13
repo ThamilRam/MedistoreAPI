@@ -20,6 +20,6 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 # ]
 DATABASE_URL: str = os.getenv("DATABASE_URL")
 CORS_ORIGINS: list[str] = __import__("json").loads(os.getenv("CORS_ORIGINS") or '["http://localhost:5173"]')
-SECRET_KEY = os.getenv("SECRET_KEY", "medistore-dev-secret-change-in-production")
+SECRET_KEY:str = os.getenv("SECRET_KEY")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))

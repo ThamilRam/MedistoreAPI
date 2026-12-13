@@ -10,6 +10,7 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.bills import router as bills_router
 from app.api.routes.medicines import router as medicines_router
 from app.core import config
+from app.core.config import CORS_ORIGINS
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
@@ -19,6 +20,7 @@ from app.models.refresh_token import RefreshToken  # noqa: F401
 from app.models.stock_movement import StockMovement
 from app.models.user import User
 
+allowed_origins = list(CORS_ORIGINS) if isinstance(CORS_ORIGINS, (list, tuple, set)) else [CORS_ORIGINS]
 
 def _ensure_medicine_columns() -> None:
     """Safely add new columns to an existing medicines table without Alembic."""
@@ -198,12 +200,6 @@ app = FastAPI(
 #         response.headers["Pragma"] = "no-cache"
 #     return response
 
-
-allowed_origins = (
-    list(config.CORS_ORIGINS)
-    if isinstance(config.CORS_ORIGINS, (list, tuple, set))
-    else [config.CORS_ORIGINS]
-)
 
 app.add_middleware(
     CORSMiddleware,
